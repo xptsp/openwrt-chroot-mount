@@ -34,22 +34,17 @@ chroot_hotplug() {
 	TARGET_DIR="$TARGET_DIR_TMP"
 
 	# Only run if the chroot is currently mounted
-	if mountpoint -q "${TARGET_DIR}"; then
-		case "$ACTION" in
-		    add|remove)
-		        # Small delay so partitions/filesystems settle on slow USB drives
-		        sleep 1
-		        chroot "${TARGET_DIR}" /bin/sh -c '
-		            mkdir -p /dev/disk/by-uuid
-		            rm -f /dev/disk/by-uuid/*
-		            for dev in $(blkid -c /dev/null -o device); do
-		                uuid=$(blkid -c /dev/null -s UUID -o value "$dev")
-		                [ -n "$uuid" ] && ln -sf "$dev" "/dev/disk/by-uuid/$uuid"
-		            done
-		        ' >/dev/null 2>&1
-		        ;;
-		esac
-	fi
+	sleep 1
+	for type in uuid label partlabel partuuid; do
+		mkdir -p /dev/disk/by-$type
+		rm -f /dev/disk/by-$type/*
+		TYPE=$(printf '%s' "$type" | awk '{print toupper($0)}');
+		for dev in $(blkid -o device); do
+			val=$(blkid -s $TYPE -o value "$dev")
+			echo "$dev: $TYPE=$val"
+			[ -n "$val" ] && ln -sf "$dev" "/dev/disk/by-$type/$val"
+		done
+	done
 }
 
 chroot_worker() {
@@ -92,7 +87,7 @@ chroot_worker() {
 
 		# Localized pre-mount hook
 		if [ -n "$before_mount" ]; then
-			eval "$before_mount"
+			( eval "$before_mount" )
 		fi
 
 		mkdir -p "$target"
@@ -104,7 +99,7 @@ chroot_worker() {
 
 		# Localized post-mount hook
 		if [ -n "$after_mount" ] && mountpoint -q "$target"; then
-			eval "$after_mount"
+			( eval "$after_mount" )
 		fi
 	}
 	config_foreach mount_physical_device mount_root
