@@ -11,8 +11,10 @@ filesystems into the configured chroot directory.
   device nodes are available.
 - Supports mount options and per-mount `before_mount` and `after_mount` shell
   hooks.
-- Bind-mounts `/proc`, `/sys`, `/dev`, and `/dev/pts` into the chroot and
-  creates a temporary filesystem at its `tmp` directory.
+- Bind-mounts `/proc` and recursively bind-mounts `/sys` and `/dev` into the
+  chroot, then mounts `devpts`, `tmpfs` at `/tmp`, and `tmpfs` at `/run`.
+- Refreshes `/dev/disk/by-*` symlinks from detected block-device identifiers
+  for use inside the chroot.
 - Supports global `after_mount` and `before_umount` hooks.
 - Runs as an OpenWrt procd service, with startup priority 95 and stop priority
   10.
@@ -89,16 +91,18 @@ privileges. Only configure commands you trust.
 
 At startup the service checks `target_dir`, then waits in a one-second loop for
 each configured block device to exist before mounting it. It mounts
-`mount_root` entries first, followed by `mount_point` entries. It then binds
-`/proc`, `/sys`, `/dev`, and `/dev/pts` into the target, mounts tmpfs at
-`<target_dir>/tmp`, and invokes the global `after_mount` hook.
+`mount_root` entries first, followed by `mount_point` entries. The worker binds
+`/proc`, recursively binds `/sys` and `/dev` (and marks those trees recursively
+slave), mounts `devpts`, then mounts tmpfs at `<target_dir>/tmp` and
+`<target_dir>/run`. It creates `/tmp/shm`, copies the router's automatic
+resolver configuration to `<target_dir>/etc/resolv.conf`, refreshes block
+device symlinks, and invokes the global `after_mount` hook.
 
-When stopped, it invokes `before_umount`, then reads the mount table for entries
-whose lines contain `/chroot`, reverses that list, and lazily unmounts each
-mountpoint. This unmounts matching mounts in reverse mount-table order,
-including physical and virtual mounts. The worker copies the router's automatic
-resolver configuration to `$CHROOT_DIR/etc/resolv.conf`; ensure that path
-exists in your environment.
+When stopped, it invokes `before_umount`, lazily unmounts mount-table entries
+whose lines contain `/chroot` in reverse mount-table order, then lazily
+unmounts configured `mount_point` targets followed by `mount_root` targets.
+Ensure the configured mount paths and chroot directory match the `/chroot`
+filter used by the initial mount-table pass.
 
 ## Helper script
 
@@ -117,6 +121,6 @@ provide an equivalent script) before referencing it from a hook.
 - `files/chroot_mount.init` — procd service and mount/unmount worker.
 - `files/chroot_mount.config` — example UCI configuration installed as
   `/etc/config/chroot_mount`.
-- `files/chroot_mount.hotplug` — Hotplug helper
+- `files/chroot_mount.hotplug` — hotplug integration for refreshing block-device symlinks
 - `sample-chroot-init.sh` — optional example hook helper.
 - `Makefile` — OpenWrt package definition.
