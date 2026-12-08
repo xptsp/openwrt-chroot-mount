@@ -12,9 +12,9 @@ filesystems into the configured chroot directory.
 - Supports mount options and per-mount `before_mount` and `after_mount` shell
   hooks.
 - Bind-mounts `/proc` and recursively bind-mounts `/sys` and `/dev` into the
-  chroot, then mounts `devpts`, `tmpfs` at `/tmp`, and `tmpfs` at `/run`.
-- Refreshes `/dev/disk/by-*` symlinks from detected block-device identifiers
-  for use inside the chroot.
+  chroot, then mounts `devpts` and tmpfs at `/dev/shm` and `/run`.
+- Bind-mounts the host D-Bus and Avahi sockets into the chroot.
+- Refreshes `/dev/disk/by-*` symlinks on block-device hotplug events.
 - Supports global `after_mount` and `before_umount` hooks.
 - Runs as an OpenWrt procd service, with startup priority 95 and stop priority
   10.
@@ -89,20 +89,22 @@ privileges. Only configure commands you trust.
 
 ## Lifecycle behavior
 
-At startup the service checks `target_dir`, then waits in a one-second loop for
-each configured block device to exist before mounting it. It mounts
-`mount_root` entries first, followed by `mount_point` entries. The worker binds
-`/proc`, recursively binds `/sys` and `/dev` (and marks those trees recursively
-slave), mounts `devpts`, then mounts tmpfs at `<target_dir>/tmp` and
-`<target_dir>/run`. It creates `/tmp/shm`, copies the router's automatic
-resolver configuration to `<target_dir>/etc/resolv.conf`, refreshes block
-device symlinks, and invokes the global `after_mount` hook.
+At startup the service waits in a one-second loop for each configured block
+device before mounting it. It mounts `mount_root` entries first, followed by
+`mount_point` entries. It then binds `/proc`, recursively binds `/sys` and
+`/dev` (marking those trees recursively slave), mounts `devpts`, and bind-mounts
+`/dev/pts` into the chroot. It mounts tmpfs at `<target_dir>/dev/shm` and
+`<target_dir>/run`, then bind-mounts the host D-Bus and Avahi socket
+directories. The worker copies the router's automatic resolver configuration
+to `<target_dir>/etc/resolv.conf`, refreshes `/dev/disk/by-*` symlinks, and
+invokes the global `after_mount` hook. Block hotplug add and remove events also
+invoke the symlink refresh command.
 
 When stopped, it invokes `before_umount`, lazily unmounts mount-table entries
-whose lines contain `/chroot` in reverse mount-table order, then lazily
-unmounts configured `mount_point` targets followed by `mount_root` targets.
-Ensure the configured mount paths and chroot directory match the `/chroot`
-filter used by the initial mount-table pass.
+whose mount paths start with `<target_dir>/` in reverse mount-table order, then
+lazily unmounts configured `mount_point` targets followed by `mount_root`
+targets. Configure those physical mount targets beneath `target_dir` so they
+are included in the reverse-order pass.
 
 ## Helper script
 
@@ -121,6 +123,7 @@ provide an equivalent script) before referencing it from a hook.
 - `files/chroot_mount.init` — procd service and mount/unmount worker.
 - `files/chroot_mount.config` — example UCI configuration installed as
   `/etc/config/chroot_mount`.
-- `files/chroot_mount.hotplug` — hotplug integration for refreshing block-device symlinks
+- `files/chroot_mount.hotplug` — block hotplug integration for refreshing
+  `/dev/disk/by-*` symlinks
 - `sample-chroot-init.sh` — optional example hook helper.
 - `Makefile` — OpenWrt package definition.
